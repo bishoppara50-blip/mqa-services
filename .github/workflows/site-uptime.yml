@@ -1,0 +1,32 @@
+name: Site uptime
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-site:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check production site
+        run: |
+          set +e
+          curl --location --fail --show-error --silent \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --retry 2 \
+            --retry-delay 5 \
+            --output /dev/null \
+            --write-out 'HTTP %{http_code}; remote IP %{remote_ip}; total %{time_total}s\n' \
+            https://mqa-catholicchurch.vercel.app/
+          result=$?
+          if [ "$result" -ne 0 ]; then
+            echo "curl failed with exit code $result"
+            echo "DNS results:"
+            getent ahosts mqa-catholicchurch.vercel.app || true
+            exit "$result"
+          fi
