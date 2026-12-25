@@ -25,11 +25,11 @@ jobs:
             --retry-delay 5 \
             --output /dev/null \
             --write-out 'HTTP %{http_code}; remote IP %{remote_ip}; total %{time_total}s\n' \
-            https://mqa-catholicchurch.vercel.app/
+            https://mqacatholicchurch.vercel.app/
           result=$?
           if [ "$result" -ne 0 ]; then
             echo "curl failed with exit code $result"
             echo "DNS results:"
-            getent ahosts mqa-catholicchurch.vercel.app || true
+            getent ahosts mqacatholicchurch.vercel.app || true
             exit "$result"
           fi
