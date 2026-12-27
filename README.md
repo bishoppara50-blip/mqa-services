@@ -18,7 +18,7 @@ Run `supabase/migrations/006_reading_reflection_permissions.sql` for the reading
 
 Priest profiles and photographs can be added or edited from **Admin → Priests & Clergy** and are displayed on the public clergy page. Run `supabase/migrations/007_priest_photo_permissions.sql` in the Supabase SQL Editor to ensure the table, photo field, and access grants are available.
 
-Announcements created from **Admin → Announcements** are published to Supabase and displayed on the public announcements page. Run `supabase/migrations/008_announcements_permissions.sql` in the Supabase SQL Editor to create the table if needed and grant public reads and authenticated inserts.
+Announcements created from **Admin → Announcements** are published to Supabase and displayed on the public announcements page. Run `supabase/migrations/008_announcements_permissions.sql` in the Supabase SQL Editor to create the table if needed and grant public reads and authenticated inserts. Run `supabase/migrations/015_announcement_edit_permissions.sql` to grant the server access needed to edit announcements.
 
 The admin overview loads live counts from Mass schedules, priests, events, announcements, readings, and contact messages. Run `supabase/migrations/009_dashboard_read_permissions.sql` to grant the server read access needed for dashboard totals.
 
