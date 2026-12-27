@@ -8,6 +8,7 @@ const announcementUpdateSchema = z.object({
   description: z.string().trim().min(1).max(10000),
   category: z.string().trim().min(1).max(100),
   featured: z.boolean(),
+  publishAt: z.string().datetime(),
 });
 
 export async function PATCH(request: Request) {

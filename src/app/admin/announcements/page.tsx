@@ -23,6 +23,12 @@ const categories = [
   "Special Celebration",
 ];
 
+function toLocalDateTimeInput(value: string | null) {
+  const date = value ? new Date(value) : new Date();
+  if (Number.isNaN(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 export default function AnnouncementManagement() {
   const [open, setOpen] = useState(false);
   const [editingAnnouncement, setEditingAnnouncement] = useState<Announcement | null>(null);
@@ -54,6 +60,12 @@ export default function AnnouncementManagement() {
   async function saveAnnouncement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
+    const publishAt = new Date(String(formData.get("publishAt") ?? ""));
+    if (Number.isNaN(publishAt.getTime())) {
+      setStatus("Choose a valid publish date and time.");
+      return;
+    }
+
     setSaving(true);
     setStatus(editingAnnouncement ? "Updating announcement..." : "Saving announcement...");
 
@@ -70,6 +82,7 @@ export default function AnnouncementManagement() {
         description: String(formData.get("description") ?? "").trim(),
         category: String(formData.get("category") ?? ""),
         featured: formData.get("featured") === "on",
+        publishAt: publishAt.toISOString(),
       };
 
       if (editingAnnouncement) {
@@ -105,7 +118,6 @@ export default function AnnouncementManagement() {
           ...announcementData,
           priority: "NORMAL",
           status: "PUBLISHED",
-          publishAt: new Date().toISOString(),
         })
         .select("id,title,description,category,featured,publishAt")
         .single();
@@ -206,6 +218,10 @@ export default function AnnouncementManagement() {
               <label className="grid gap-1 text-sm font-medium">
                 Description
                 <textarea required name="description" maxLength={10000} rows={5} defaultValue={editingAnnouncement?.description ?? ""} placeholder="Announcement details" className="rounded-md border border-slate-300 px-3 py-2.5" />
+              </label>
+              <label className="grid gap-1 text-sm font-medium">
+                Publish date and time
+                <input required name="publishAt" type="datetime-local" defaultValue={toLocalDateTimeInput(editingAnnouncement?.publishAt ?? null)} className="rounded-md border border-slate-300 px-3 py-2.5" />
               </label>
               <label className="flex items-center gap-2 text-sm font-medium">
                 <input name="featured" type="checkbox" defaultChecked={editingAnnouncement?.featured ?? false} className="h-4 w-4 accent-[#0b1f3a]" />
