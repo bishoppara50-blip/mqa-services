@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthenticatedAdminDatabase } from "@/lib/admin-auth";
-import { fetchDailyReadings } from "@/lib/daily-readings-api";
+import { DailyReadingsNotFoundError, fetchDailyReadings } from "@/lib/daily-readings-api";
 import { getLiturgicalCycles, getParishDateInputValue } from "@/lib/dates";
 import { createSupabasePublicServer } from "@/lib/supabase";
 
@@ -61,6 +61,7 @@ export async function GET(request: Request) {
     const { data, error } = await access.database
       .from("LiturgicalReading")
       .select(readingFields)
+      .eq("sourceType", "manual")
       .order("date", { ascending: false })
       .limit(120);
 
@@ -82,45 +83,26 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Provide a valid date in YYYY-MM-DD format." }, { status: 400 });
   }
 
-  const supabase = createSupabasePublicServer();
-  const forceRefresh = searchParams.get("refresh") === "1";
-  if (supabase) {
+  const headers = { "Cache-Control": "no-store" };
+  try {
+    const reading = await fetchDailyReadings(requestedDate, searchParams.get("refresh") === "1");
+    const supabase = createSupabasePublicServer();
     const start = new Date(`${requestedDate}T00:00:00.000Z`);
-    const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-    const { data, error } = await supabase
-      .from("LiturgicalReading")
-      .select(readingFields)
+    const end = new Date(start.getTime() + 86_400_000);
+    const { data } = (supabase && await supabase.from("LiturgicalReading")
+      .select("reflection")
       .eq("published", true)
+      .eq("sourceType", "manual")
       .gte("date", start.toISOString())
       .lt("date", end.toISOString())
-      .maybeSingle();
+      .maybeSingle()) ?? { data: null };
 
-    if (error) {
-      console.error("Unable to load saved liturgical reading", { code: error.code, message: error.message });
-      return migrationErrorResponse(error.code) ?? NextResponse.json({ error: "Unable to load saved readings." }, { status: 500 });
-    }
-
-    if (data) {
-      return NextResponse.json({
-        reading: {
-          ...data,
-          liturgicalYear: getLiturgicalCycles(requestedDate).sundayYear,
-        },
-      }, { headers: { "Cache-Control": "no-store" } });
-    }
-  }
-
-  try {
-    const reading = await fetchDailyReadings(requestedDate, forceRefresh);
-    return NextResponse.json({ reading }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ reading, reflection: data?.reflection ?? null }, { headers });
   } catch (error) {
-    if (error instanceof Error && error.name === "DailyReadingsNotFoundError") {
-      return NextResponse.json({ error: error.message }, { status: 404 });
+    if (error instanceof DailyReadingsNotFoundError) {
+      return NextResponse.json({ error: error.message }, { status: 404, headers });
     }
-    console.error("Unable to fetch daily readings from the external source", error);
-    return NextResponse.json({
-      error: "Readings are temporarily unavailable for this date. Please try again or check back later.",
-    }, { status: 502 });
+    return NextResponse.json({ error: "Unable to load readings from Universalis. Please try again." }, { status: 502, headers });
   }
 }
 

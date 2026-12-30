@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Pencil, Plus } from "lucide-react";
-import { createSupabaseBrowser } from "@/lib/supabase-browser";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { adminRequest } from "@/lib/admin-request";
+import { notifyContentUpdate } from "@/lib/content-updates";
 
 type Announcement = {
   id: string;
@@ -11,6 +12,8 @@ type Announcement = {
   category: string;
   featured: boolean;
   publishAt: string | null;
+  expiresAt: string | null;
+  status: string;
 };
 
 const categories = [
@@ -24,7 +27,8 @@ const categories = [
 ];
 
 function toLocalDateTimeInput(value: string | null) {
-  const date = value ? new Date(value) : new Date();
+  if (!value) return "";
+  const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
@@ -35,109 +39,71 @@ export default function AnnouncementManagement() {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("Loading announcements...");
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [pendingId, setPendingId] = useState("");
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
-    let active = true;
-    fetch("/api/announcements", { cache: "no-store" })
-      .then(async (response) => {
-        const result: { announcements?: Announcement[]; error?: string } = await response.json();
-        if (!response.ok) throw new Error(result.error || "Unable to load announcements");
-        return result.announcements ?? [];
-      })
-      .then((result) => {
-        if (!active) return;
-        setAnnouncements(result);
-        setStatus(result.length ? "" : "No published announcements yet.");
+    const controller = new AbortController();
+    adminRequest<{ announcements: Announcement[] }>("/api/admin/announcements", { signal: controller.signal })
+      .then(({ announcements }) => {
+        if (controller.signal.aborted) return;
+        setAnnouncements(announcements);
+        setLoadError("");
+        setStatus((current) => current === "Loading announcements..." ? "" : current);
       })
       .catch((error: unknown) => {
-        if (active) setStatus(error instanceof Error ? error.message : "Unable to load announcements");
+        if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : "Unable to load announcements.");
       });
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [refreshKey]);
 
   async function saveAnnouncement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
-    const publishAt = new Date(String(formData.get("publishAt") ?? ""));
-    if (Number.isNaN(publishAt.getTime())) {
-      setStatus("Choose a valid publish date and time.");
-      return;
-    }
-
     setSaving(true);
-    setStatus(editingAnnouncement ? "Updating announcement..." : "Saving announcement...");
-
+    setStatus("Saving announcement...");
     try {
-      const supabase = createSupabaseBrowser();
-      if (!supabase) throw new Error("Supabase is not configured in the app environment.");
-
-      const { data: userResult, error: authError } = await supabase.auth.getUser();
-      if (authError) throw new Error(`Unable to verify your sign-in: ${authError.message}`);
-      if (!userResult.user) throw new Error("Sign in as an administrator before saving announcements.");
-
-      const announcementData = {
-        title: String(formData.get("title") ?? "").trim(),
-        description: String(formData.get("description") ?? "").trim(),
-        category: String(formData.get("category") ?? ""),
-        featured: formData.get("featured") === "on",
-        publishAt: publishAt.toISOString(),
-      };
-
-      if (editingAnnouncement) {
-        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError) throw new Error(`Unable to verify your sign-in: ${sessionError.message}`);
-        if (!sessionData.session) throw new Error("Your session expired. Sign in again to edit announcements.");
-
-        const response = await fetch("/api/admin/announcements", {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${sessionData.session.access_token}`,
-          },
-          body: JSON.stringify({ id: editingAnnouncement.id, ...announcementData }),
-        });
-        const result: { announcement?: Announcement; error?: string } = await response.json();
-        if (!response.ok) throw new Error(result.error || "Unable to update announcement.");
-        if (!result.announcement) throw new Error("The server did not return the updated announcement.");
-        const updatedAnnouncement = result.announcement;
-
-        setAnnouncements((current) => current.map((announcement) =>
-          announcement.id === updatedAnnouncement.id ? updatedAnnouncement : announcement
-        ));
-        setOpen(false);
-        setEditingAnnouncement(null);
-        setStatus("Announcement updated successfully.");
-        return;
-      }
-
-      const { data, error } = await supabase
-        .from("Announcement")
-        .insert({
-          ...announcementData,
-          priority: "NORMAL",
-          status: "PUBLISHED",
-        })
-        .select("id,title,description,category,featured,publishAt")
-        .single();
-
-      if (error) {
-        console.error("Unable to save announcement", error);
-        if (error.code === "42501") {
-          throw new Error("Supabase denied permission. Run supabase/migrations/008_announcements_permissions.sql in the Supabase SQL Editor.");
-        }
-        throw new Error(`Unable to save announcement (database error ${error.code ?? "unknown"}).`);
-      }
-
-      setAnnouncements((current) => [data, ...current]);
+      const publishAt = String(formData.get("publishAt") ?? "");
+      const expiresAt = String(formData.get("expiresAt") ?? "");
+      await adminRequest("/api/admin/announcements", {
+        method: editingAnnouncement ? "PATCH" : "POST",
+        body: JSON.stringify({
+          id: editingAnnouncement?.id,
+          title: formData.get("title"),
+          description: formData.get("description"),
+          category: formData.get("category"),
+          featured: formData.get("featured") === "on",
+          publishAt: publishAt ? new Date(publishAt).toISOString() : null,
+          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+          status: formData.get("status"),
+        }),
+      });
       setOpen(false);
       setEditingAnnouncement(null);
-      setStatus("Announcement published successfully.");
+      setStatus(editingAnnouncement ? "Announcement updated." : "Announcement saved.");
+      setRefreshKey((key) => key + 1);
+      notifyContentUpdate("announcements");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Unable to save announcement");
+      setStatus(error instanceof Error ? error.message : "Unable to save the announcement.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function deleteAnnouncement(announcement: Announcement) {
+    if (!window.confirm(`Delete “${announcement.title}”?`)) return;
+    setPendingId(announcement.id);
+    setStatus("");
+    try {
+      await adminRequest("/api/admin/announcements", { method: "DELETE", body: JSON.stringify({ id: announcement.id }) });
+      setStatus("Announcement deleted.");
+      setRefreshKey((key) => key + 1);
+      notifyContentUpdate("announcements");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Unable to delete the announcement.");
+    } finally {
+      setPendingId("");
     }
   }
 
@@ -172,6 +138,8 @@ export default function AnnouncementManagement() {
       </div>
 
       {status && !open && <p role="status" className="mt-5 text-sm text-slate-600">{status}</p>}
+      {loadError && <p role="alert" className="mt-5 text-sm text-red-700">{loadError}</p>}
+      {!loadError && !status && announcements.length === 0 && <p className="mt-5 text-sm text-slate-600">No announcements yet.</p>}
       {announcements.length > 0 && (
         <div className="mt-8 grid gap-4">
           {announcements.map((announcement) => (
@@ -183,14 +151,16 @@ export default function AnnouncementManagement() {
                 </div>
                 {announcement.featured && <span className="rounded-full bg-[#f3efe4] px-3 py-1 text-xs font-semibold text-[#80652f]">Featured</span>}
               </div>
+              {announcement.status !== "PUBLISHED" && <p className="mt-2 text-xs capitalize text-slate-500">{announcement.status.toLowerCase()}</p>}
               <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-600">{announcement.description}</p>
-              <button
-                type="button"
-                onClick={() => openEditForm(announcement)}
-                className="mt-4 inline-flex items-center gap-2 rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold"
-              >
-                <Pencil size={16} /> Edit Announcement
-              </button>
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <button type="button" disabled={Boolean(pendingId)} onClick={() => openEditForm(announcement)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">
+                  <Pencil size={16} /> Edit Announcement
+                </button>
+                <button type="button" disabled={Boolean(pendingId)} onClick={() => deleteAnnouncement(announcement)} className="inline-flex items-center gap-2 rounded-md border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+                  <Trash2 size={16} /> {pendingId === announcement.id ? "Deleting…" : "Delete"}
+                </button>
+              </div>
             </article>
           ))}
         </div>
@@ -221,8 +191,22 @@ export default function AnnouncementManagement() {
               </label>
               <label className="grid gap-1 text-sm font-medium">
                 Publish date and time
-                <input required name="publishAt" type="datetime-local" defaultValue={toLocalDateTimeInput(editingAnnouncement?.publishAt ?? null)} className="rounded-md border border-slate-300 px-3 py-2.5" />
+                <input name="publishAt" type="datetime-local" defaultValue={toLocalDateTimeInput(editingAnnouncement ? editingAnnouncement.publishAt : new Date().toISOString())} className="rounded-md border border-slate-300 px-3 py-2.5" />
               </label>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="grid gap-1 text-sm font-medium">
+                  Expiry date and time
+                  <input name="expiresAt" type="datetime-local" defaultValue={toLocalDateTimeInput(editingAnnouncement?.expiresAt ?? null)} className="rounded-md border border-slate-300 px-3 py-2.5" />
+                </label>
+                <label className="grid gap-1 text-sm font-medium">
+                  Status
+                  <select name="status" defaultValue={editingAnnouncement?.status ?? "PUBLISHED"} className="rounded-md border border-slate-300 px-3 py-2.5">
+                    <option value="PUBLISHED">Published</option>
+                    <option value="DRAFT">Draft</option>
+                    <option value="ARCHIVED">Archived</option>
+                  </select>
+                </label>
+              </div>
               <label className="flex items-center gap-2 text-sm font-medium">
                 <input name="featured" type="checkbox" defaultChecked={editingAnnouncement?.featured ?? false} className="h-4 w-4 accent-[#0b1f3a]" />
                 Feature this announcement
@@ -231,7 +215,7 @@ export default function AnnouncementManagement() {
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" disabled={saving} onClick={closeForm} className="px-4 py-2.5 text-sm">Cancel</button>
               <button type="submit" disabled={saving} className="rounded-md bg-[#0b1f3a] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">
-                {saving ? "Saving..." : editingAnnouncement ? "Save Changes" : "Publish Announcement"}
+                {saving ? "Saving..." : editingAnnouncement ? "Save Changes" : "Save Announcement"}
               </button>
             </div>
             {status && <p role="status" className="mt-3 text-sm text-slate-600">{status}</p>}

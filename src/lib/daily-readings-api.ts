@@ -1,137 +1,108 @@
-import { z } from "zod";
-import { getLiturgicalCycles } from "@/lib/dates";
+import "server-only";
+import { load } from "cheerio";
+import { universalisMassUrl, type ReadingSection, type UniversalisReadings } from "@/lib/universalis";
 
-const API_ROOT = "https://cpbjr.github.io/catholic-readings-api";
-
-const readingResponseSchema = z.object({
-  date: z.string().date(),
-  season: z.string().trim().min(1),
-  readings: z.object({
-    firstReading: z.string().trim().min(1).nullable().optional(),
-    psalm: z.string().trim().min(1).nullable().optional(),
-    secondReading: z.string().trim().min(1).nullable().optional(),
-    gospel: z.string().trim().min(1).nullable().optional(),
-  }).passthrough(),
-  usccbLink: z.string().url().optional(),
-  apiEndpoint: z.string().url().optional(),
-}).passthrough();
-
-const calendarResponseSchema = z.object({
-  date: z.string().date(),
-  celebration: z.object({
-    name: z.string().trim().min(1).nullable().optional(),
-  }).nullable().optional(),
-}).passthrough();
-
-export type DailyReadingsData = {
-  date: string;
-  season: string;
-  liturgicalColor: null;
-  liturgicalYear: string;
-  celebration: string | null;
-  firstReading: string | null;
-  psalm: string | null;
-  secondReading: string | null;
-  acclamation: null;
-  gospel: string | null;
-  reflection: null;
-  saintOfTheDay: null;
-  source: string;
-  sourceLink: string | null;
-  attribution: string;
-  sourceType: "api";
-  contentType: "references";
-  published: true;
-};
+const readingTitles = new Map([
+  ["first reading", "First Reading"],
+  ["responsorial psalm", "Responsorial Psalm"],
+  ["psalm", "Responsorial Psalm"],
+  ["second reading", "Second Reading"],
+  ["gospel acclamation", "Gospel Acclamation"],
+  ["gospel", "Gospel"],
+]);
 
 export class DailyReadingsNotFoundError extends Error {
-  constructor(date: string) {
-    super(`No readings are available from the source for ${date}.`);
+  constructor() {
+    super("Universalis does not offer readings for this date on its website.");
     this.name = "DailyReadingsNotFoundError";
   }
 }
 
-function isOfficialReadingsLink(value: string | undefined) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname === "bible.usccb.org" ? url.toString() : null;
-  } catch {
-    return null;
-  }
+function normalize(text: string) {
+  return text.replace(/\s+/g, " ").trim();
 }
 
-function getFetchOptions(forceRefresh: boolean): RequestInit & { next?: { revalidate: number } } {
-  if (forceRefresh) {
-    return { cache: "no-store", signal: AbortSignal.timeout(8_000) };
-  }
-  return { next: { revalidate: 600 }, signal: AbortSignal.timeout(8_000) };
-}
-
-export async function fetchDailyReadings(date: string, forceRefresh = false): Promise<DailyReadingsData> {
-  const [year, month, day] = date.split("-");
-  const monthDay = `${month}-${day}`;
-  const options = getFetchOptions(forceRefresh);
-  const [readingsResult, calendarResult] = await Promise.allSettled([
-    fetch(`${API_ROOT}/readings/${year}/${monthDay}.json`, options),
-    fetch(`${API_ROOT}/liturgical-calendar/${year}/${monthDay}.json`, options),
-  ]);
-
-  if (readingsResult.status === "rejected") throw readingsResult.reason;
-  const readingsResponse = readingsResult.value;
-  if (readingsResponse.status === 404) throw new DailyReadingsNotFoundError(date);
-  if (!readingsResponse.ok) {
-    throw new Error(`The readings source returned HTTP ${readingsResponse.status}.`);
+function parseReadings(html: string, date: string): UniversalisReadings {
+  const $ = load(html);
+  if ($("base").attr("href") !== universalisMassUrl(date)) {
+    throw new Error("Universalis returned a different calendar or date.");
   }
 
-  const rawReadings: unknown = await readingsResponse.json();
-  const parsedReadings = readingResponseSchema.safeParse(rawReadings);
-  if (!parsedReadings.success || parsedReadings.data.date !== date) {
-    throw new Error("The readings source returned data in an unexpected format.");
+  const body = $("#innertexst");
+  const services: UniversalisReadings["services"] = [];
+  let service: UniversalisReadings["services"][number] = { name: "", sections: [] };
+  let section: ReadingSection | undefined;
+  let verse: string[] = [];
+
+  function finishVerse() {
+    if (section && verse.length) section.paragraphs.push(verse.join("\n"));
+    verse = [];
   }
 
-  const references = parsedReadings.data.readings;
-  if (!references.firstReading && !references.psalm && !references.secondReading && !references.gospel) {
-    throw new Error("The readings source did not return any Scripture references.");
+  function finishService() {
+    finishVerse();
+    if (service.sections.length) services.push(service);
+    section = undefined;
   }
 
-  let celebration: string | null = null;
-  if (calendarResult.status === "fulfilled" && calendarResult.value.ok) {
-    try {
-      const rawCalendar: unknown = await calendarResult.value.json();
-      const parsedCalendar = calendarResponseSchema.safeParse(rawCalendar);
-      if (parsedCalendar.success && parsedCalendar.data.date === date) {
-        celebration = parsedCalendar.data.celebration?.name ?? null;
-      } else {
-        console.warn("The liturgical calendar source returned data in an unexpected format.");
-      }
-    } catch (error) {
-      console.warn("The liturgical calendar source returned unreadable data.", error);
+  body.children().each((_, node) => {
+    const element = $(node);
+    if (element.is("p.rubric[id^=j]")) {
+      finishService();
+      service = { name: normalize(element.text()), sections: [] };
+      return;
     }
-  } else if (calendarResult.status === "rejected") {
-    console.warn("The liturgical calendar source could not be reached.", calendarResult.reason);
-  } else if (calendarResult.value.status !== 404) {
-    console.warn("The liturgical calendar source returned an error.", calendarResult.value.status);
-  }
+    if (element.is("table.each")) {
+      finishVerse();
+      const headers = element.find("th");
+      const label = normalize(headers.first().text()).toLowerCase();
+      const alternative = label === "or:";
+      const title = alternative ? section?.title : readingTitles.get(label);
+      section = title ? {
+        title,
+        reference: normalize(headers.slice(1).text()),
+        subtitle: "",
+        alternative,
+        paragraphs: [],
+      } : undefined;
+      if (section) service.sections.push(section);
+      return;
+    }
+    if (!section) return;
+
+    if (element.is("h4")) {
+      section.subtitle = normalize(element.text());
+    } else if (element.is("div.v, div.vi")) {
+      if (element.hasClass("gb")) finishVerse();
+      verse.push(normalize(element.text()));
+    } else if (element.is("div.p, div.pi, p.p")) {
+      finishVerse();
+      element.find("br").replaceWith("\n");
+      const text = element.text().split("\n").map(normalize).join("\n").trim();
+      if (text) section.paragraphs.push(text);
+    }
+  });
+  finishService();
+
+  const readable = services.filter(({ sections }) => sections.some(({ title, paragraphs }) => title === "Gospel" && paragraphs.length));
+  if (readable.length === 0) throw new Error("Universalis did not return the Mass readings in the expected format.");
 
   return {
     date,
-    season: parsedReadings.data.season,
-    liturgicalColor: null,
-    liturgicalYear: getLiturgicalCycles(date).sundayYear,
-    celebration,
-    firstReading: references.firstReading ?? null,
-    psalm: references.psalm ?? null,
-    secondReading: references.secondReading ?? null,
-    acclamation: null,
-    gospel: references.gospel ?? null,
-    reflection: null,
-    saintOfTheDay: null,
-    source: "Catholic Readings API — Scripture references",
-    sourceLink: isOfficialReadingsLink(parsedReadings.data.usccbLink),
-    attribution: "This source provides Scripture references, not the complete reading text. Verify local feast and solemnity observances with the parish or diocesan calendar.",
-    sourceType: "api",
-    contentType: "references",
-    published: true,
+    celebration: normalize($("#feastname strong").first().text()),
+    liturgy: normalize(body.children("p.rubric").filter((_, node) => $(node).text().includes("Liturgical Colour")).first().text()),
+    services: readable,
+    attribution: normalize($('a[name="copyright"]').next().text()),
   };
+}
+
+export async function fetchDailyReadings(date: string, forceRefresh = false) {
+  const response = await fetch(universalisMassUrl(date), {
+    ...(forceRefresh ? { cache: "no-store" } : { next: { revalidate: 600 } }),
+    signal: AbortSignal.timeout(8_000),
+    redirect: "error",
+  });
+  if (response.status === 404 || response.status === 410) throw new DailyReadingsNotFoundError();
+  if (!response.ok) throw new Error(`Universalis returned HTTP ${response.status}.`);
+  return parseReadings(await response.text(), date);
 }

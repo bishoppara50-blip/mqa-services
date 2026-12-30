@@ -1,3 +1,6 @@
+import { and, arrayContains, count, eq, gte, isNull, lt, or } from "drizzle-orm";
+import { announcements, massSchedules } from "../../../../../db/schema";
+import { getParishContentDatabase, publishedAnnouncement } from "@/lib/parish-content";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabasePublicServer, createSupabaseServer } from "@/lib/supabase";
@@ -38,45 +41,41 @@ export async function GET(request: Request) {
     };
   });
 
+  const weekday = dayStart.getUTCDay();
+  const parishDb = await getParishContentDatabase().catch(() => null);
+  if (!parishDb) return NextResponse.json({ error: "Unable to load parish content." }, { status: 500 });
+  const publishedMass = eq(massSchedules.published, true);
+  const parishCounts = Promise.all([
+    parishDb.select({ count: count() }).from(massSchedules).where(publishedMass),
+    parishDb.select({ count: count() }).from(massSchedules).where(and(publishedMass, or(
+      and(gte(massSchedules.date, dayStart.toISOString()), lt(massSchedules.date, nextDay.toISOString())),
+      and(isNull(massSchedules.date), arrayContains(massSchedules.days, [weekday])),
+    ))),
+    parishDb.select({ count: count() }).from(announcements).where(publishedAnnouncement(now)),
+    Promise.all(months.map((month) => parishDb.select({ count: count() }).from(massSchedules)
+      .where(and(publishedMass, gte(massSchedules.date, month.start), lt(massSchedules.date, month.end))))),
+  ]).catch(() => null);
+
   const [
-    scheduledMassesResult,
-    todaysMassesResult,
+    countsFromParish,
     priestsResult,
     upcomingEventsResult,
-    announcementsResult,
     readingsResult,
     messagesResult,
-    monthlyMassResults,
     activityResult,
   ] = await Promise.all([
-    database.from("MassSchedule").select("id", { count: "exact", head: true }).eq("published", true),
-    database.from("MassSchedule").select("id", { count: "exact", head: true }).eq("published", true).gte("date", dayStart.toISOString()).lt("date", nextDay.toISOString()),
+    parishCounts,
     database.from("Priest").select("id", { count: "exact", head: true }).eq("active", true),
     database.from("Event").select("id", { count: "exact", head: true }).eq("status", "PUBLISHED").gte("startDate", now),
-    database.from("Announcement").select("id", { count: "exact", head: true }).eq("status", "PUBLISHED").or(`publishAt.is.null,publishAt.lte.${now}`).or(`expiresAt.is.null,expiresAt.gte.${now}`),
-    database.from("LiturgicalReading").select("id", { count: "exact", head: true }).eq("published", true),
+    database.from("LiturgicalReading").select("id", { count: "exact", head: true }).eq("published", true).eq("sourceType", "manual"),
     database.from("ContactMessage").select("id", { count: "exact", head: true }).eq("read", false),
-    Promise.all(months.map((month) =>
-      database.from("MassSchedule")
-        .select("id", { count: "exact", head: true })
-        .eq("published", true)
-        .gte("date", month.start)
-        .lt("date", month.end),
-    )),
     database.from("AuditLog").select("id,action,entity,entityId,createdAt").order("createdAt", { ascending: false }).limit(5),
   ]);
 
-  const results = [
-    scheduledMassesResult,
-    todaysMassesResult,
-    priestsResult,
-    upcomingEventsResult,
-    announcementsResult,
-    readingsResult,
-    messagesResult,
-    ...monthlyMassResults,
-    activityResult,
-  ];
+  if (!countsFromParish) return NextResponse.json({ error: "Unable to load parish content counts." }, { status: 500 });
+  const [[scheduledMasses], [todaysMasses], [publishedAnnouncements], monthlyMasses] = countsFromParish;
+
+  const results = [priestsResult, upcomingEventsResult, readingsResult, messagesResult, activityResult];
   const failedResult = results.find((result) => result.error);
   if (failedResult?.error) {
     console.error("Unable to load dashboard data", {
@@ -94,16 +93,7 @@ export async function GET(request: Request) {
     }, { status: 500 });
   }
 
-  const counts = [
-    scheduledMassesResult.count,
-    todaysMassesResult.count,
-    priestsResult.count,
-    upcomingEventsResult.count,
-    announcementsResult.count,
-    readingsResult.count,
-    messagesResult.count,
-    ...monthlyMassResults.map((result) => result.count),
-  ];
+  const counts = [priestsResult.count, upcomingEventsResult.count, readingsResult.count, messagesResult.count];
   if (counts.some((count) => count === null)) {
     console.error("Dashboard count query did not return exact counts");
     return NextResponse.json({ error: "Supabase did not return complete dashboard counts." }, { status: 500 });
@@ -111,17 +101,17 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     statistics: {
-      scheduledMasses: scheduledMassesResult.count,
-      todaysMasses: todaysMassesResult.count,
+      scheduledMasses: scheduledMasses.count,
+      todaysMasses: todaysMasses.count,
       registeredPriests: priestsResult.count,
       upcomingEvents: upcomingEventsResult.count,
-      publishedAnnouncements: announcementsResult.count,
+      publishedAnnouncements: publishedAnnouncements.count,
       publishedReadings: readingsResult.count,
       pendingMessages: messagesResult.count,
     },
     monthlyMasses: months.map((month, index) => ({
       label: month.label,
-      count: monthlyMassResults[index].count,
+      count: monthlyMasses[index][0].count,
     })),
     recentActivity: activityResult.data,
   });

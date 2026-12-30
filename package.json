@@ -9,10 +9,13 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@netlify/database": "^2.0.6",
     "@prisma/client": "^7.10.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.109.0",
+    "cheerio": "^1.2.0",
     "cloudinary": "^2.12.0",
+    "drizzle-orm": "^1.0.0-beta.22",
     "lucide-react": "^1.92.0",
     "next": "16.5.1",
     "prisma": "^7.10.1",
@@ -26,6 +29,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "drizzle-kit": "^1.0.0-beta.22",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
