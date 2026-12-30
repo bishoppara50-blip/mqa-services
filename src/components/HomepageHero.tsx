@@ -19,7 +19,7 @@ export default function HomepageHero({
       <div className="mx-auto flex min-h-[620px] max-w-7xl items-center px-5">
         <div className="max-w-4xl">
           <h1 className="font-[family-name:var(--font-serif)] text-4xl leading-tight md:text-6xl">{welcomeTitle}</h1>
-          {slogan && <p className="mt-4 font-[family-name:var(--font-serif)] text-2xl md:text-3xl">{slogan}</p>}
+          {slogan && <p className="mt-4 whitespace-pre-wrap wrap-anywhere font-[family-name:var(--font-serif)] text-2xl md:text-3xl">{slogan}</p>}
           <div className="mt-9 flex flex-wrap gap-3">
             <Link href="/mass" className="rounded-sm bg-[#c7a45a] px-6 py-4 text-sm font-bold text-[#07162a]">View Mass Schedule</Link>
             <Link href="/contact" className="rounded-sm border border-white/40 px-6 py-4 text-sm font-bold">Contact the Parish</Link>
