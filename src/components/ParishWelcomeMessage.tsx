@@ -40,7 +40,8 @@ export default function ParishWelcomeMessage() {
     };
   }, []);
 
-  const paragraphs = message.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
+  const welcomeText = message.trimStart().replace(/^WELCOME MESSAGE[ \t]*(?:\r?\n|$)/, "");
+  const paragraphs = welcomeText.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
   const visibleParagraphs = expanded ? paragraphs : paragraphs.slice(0, 4);
 
   return (
