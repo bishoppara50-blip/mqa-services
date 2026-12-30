@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { stripWelcomeMessageLabel } from "@/lib/welcome-message";
 
 const fallback = "Our parish is committed to forming disciples, celebrating the sacraments and reaching out to every member of our community.";
 
@@ -40,7 +41,7 @@ export default function ParishWelcomeMessage() {
     };
   }, []);
 
-  const welcomeText = message.trimStart().replace(/^WELCOME MESSAGE[ \t]*(?:\r?\n|$)/, "");
+  const welcomeText = stripWelcomeMessageLabel(message);
   const paragraphs = welcomeText.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
   const visibleParagraphs = expanded ? paragraphs : paragraphs.slice(0, 4);
 

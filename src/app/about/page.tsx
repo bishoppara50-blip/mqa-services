@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import PublicHeader from "@/components/PublicHeader";
 import PublicFooter from "@/components/PublicFooter";
+import { stripWelcomeMessageLabel } from "@/lib/welcome-message";
 
 type AboutSettings = {
   name: string;
@@ -85,7 +86,7 @@ export default function AboutPage() {
                 <ContentSection title="Mission">{about.mission}</ContentSection>
                 <ContentSection title="Vision">{about.vision}</ContentSection>
               </div>
-              <ContentSection title="A Welcome from the Parish Priest">{about.welcomeMessage}</ContentSection>
+              <ContentSection title="A Welcome from the Parish Priest">{stripWelcomeMessageLabel(about.welcomeMessage)}</ContentSection>
               {(about.patronSaint || about.feastDay || about.diocese || about.deanery) && (
                 <section className="rounded-sm border border-slate-200 bg-white p-8">
                   <h2 className="font-[family-name:var(--font-serif)] text-2xl">Parish Information</h2>
