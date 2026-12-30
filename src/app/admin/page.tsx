@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CalendarDays, Users, CalendarCheck, Megaphone, BookOpen, MessageSquare } from "lucide-react";
 import { getLocalDateInputValue } from "@/lib/dates";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
+import HeroSloganEditor from "./HeroSloganEditor";
 
 type DashboardStatistics = {
   scheduledMasses: number;
@@ -92,6 +93,8 @@ export default function AdminDashboard() {
         </div>
         <p className="text-sm text-slate-500">Live totals from your parish database</p>
       </div>
+
+      <HeroSloganEditor />
 
       {status && (
         <div className={`mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border p-4 text-sm ${dashboard ? "border-slate-200 bg-white text-slate-600" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
