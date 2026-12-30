@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { parishTagline } from "@/lib/parish-branding";
 import ParishContactInfo from "@/components/ParishContactInfo";
 
 type FooterSettings = {
   name: string;
+  slogan: string | null;
   churchBankName: string;
   churchAccountNumber: string;
   churchAccountName: string;
@@ -17,6 +17,7 @@ type FooterSettings = {
 
 const defaults: FooterSettings = {
   name: "Mary Queen of Angels' Parish, Akure",
+  slogan: null,
   churchBankName: "Polaris Bank",
   churchAccountNumber: "1770783871",
   churchAccountName: "Mary Queen of Angels church",
@@ -25,8 +26,9 @@ const defaults: FooterSettings = {
   harvestAccountName: "Mary Queen of Angels Harvest Account",
 };
 
-export default function PublicFooter() {
+export default function PublicFooter({ slogan }: { slogan?: string | null }) {
   const [settings, setSettings] = useState(defaults);
+  const displayedSlogan = slogan === undefined ? settings.slogan : slogan;
 
   useEffect(() => {
     let active = true;
@@ -40,6 +42,7 @@ export default function PublicFooter() {
         if (!active) return;
         setSettings({
           name: result.name || defaults.name,
+          slogan: result.slogan ?? null,
           churchBankName: result.churchBankName || defaults.churchBankName,
           churchAccountNumber: result.churchAccountNumber || defaults.churchAccountNumber,
           churchAccountName: result.churchAccountName || defaults.churchAccountName,
@@ -62,7 +65,7 @@ export default function PublicFooter() {
       <div className="mx-auto grid max-w-7xl gap-10 px-5 py-14 sm:grid-cols-2 xl:grid-cols-4">
         <div>
           <h3 className="font-[family-name:var(--font-serif)] text-xl">{settings.name}</h3>
-          <p className="mt-4 max-w-sm text-sm leading-7 text-white/65">{parishTagline}</p>
+          {displayedSlogan && <p className="mt-4 max-w-sm text-sm leading-7 text-white/65">{displayedSlogan}</p>}
         </div>
         <div>
           <h4 className="text-sm font-bold uppercase tracking-widest text-[#d7b56d]">Church Account</h4>
