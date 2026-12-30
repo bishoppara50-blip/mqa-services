@@ -1,3 +1,4 @@
+import { parishTagline } from "@/lib/parish-branding";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServer } from "@/lib/supabase";
@@ -35,7 +36,7 @@ const defaults = {
   name: "Mary Queen of Angels' Parish, Akure",
   logoUrl: "",
   heroImageUrl: "",
-  slogan: "",
+  slogan: parishTagline,
   diocese: "",
   deanery: "",
   email: "",
@@ -64,7 +65,7 @@ function normalizeSettings(data: Partial<typeof defaults> | null) {
     name: data?.name ?? defaults.name,
     logoUrl: data?.logoUrl ?? "",
     heroImageUrl: data?.heroImageUrl ?? "",
-    slogan: data?.slogan ?? "",
+    slogan: parishTagline,
     diocese: data?.diocese ?? "",
     deanery: data?.deanery ?? "",
     email: data?.email ?? "",
@@ -116,7 +117,7 @@ export async function PUT(request: Request) {
   if (!supabase) return NextResponse.json({ error: "Database is not configured" }, { status: 503 });
   const { data, error } = await supabase
     .from("ParishSettings")
-    .upsert({ id: "parish", ...parsed.data, updatedAt: new Date().toISOString() }, { onConflict: "id" })
+    .upsert({ id: "parish", ...parsed.data, slogan: parishTagline, updatedAt: new Date().toISOString() }, { onConflict: "id" })
     .select("name,logoUrl,heroImageUrl,slogan,diocese,deanery,email,phone,address,welcomeMessage,aboutTitle,description,history,mission,vision,patronSaint,feastDay,churchBankName,churchAccountNumber,churchAccountName,harvestBankName,harvestAccountNumber,harvestAccountName")
     .single();
   if (error) {

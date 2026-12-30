@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { getLiturgicalCycles, getParishDateInputValue } from "@/lib/dates";
 
-type ReadingSourceType = "api" | "manual";
+import { universalisMassUrl, type UniversalisReadings } from "@/lib/universalis";
 
 type ReadingForm = {
   date: string;
@@ -43,12 +43,9 @@ type SavedReading = {
   source: string | null;
   sourceLink: string | null;
   attribution: string | null;
-  sourceType: ReadingSourceType;
   contentType: "references" | "text";
   published: boolean;
 };
-
-type ApiPreview = Omit<SavedReading, "id">;
 
 function createEmptyReading(date = ""): ReadingForm {
   const cycles = date ? getLiturgicalCycles(date) : null;
@@ -89,11 +86,9 @@ export default function ReadingsManagement() {
   const [listStatus, setListStatus] = useState("Loading saved readings...");
   const [saving, setSaving] = useState(false);
   const [editingReadingId, setEditingReadingId] = useState<string | null>(null);
-  const [editingSourceType, setEditingSourceType] = useState<ReadingSourceType | null>(null);
-  const [apiPreview, setApiPreview] = useState<ApiPreview | null>(null);
-  const [apiPreviewPublished, setApiPreviewPublished] = useState(false);
+  const [apiPreview, setApiPreview] = useState<UniversalisReadings | null>(null);
   const [apiStatus, setApiStatus] = useState("");
-  const [apiBusy, setApiBusy] = useState<"preview" | "publish" | null>(null);
+  const [apiBusy, setApiBusy] = useState(false);
   const [listRefreshKey, setListRefreshKey] = useState(0);
 
   useEffect(() => {
@@ -152,7 +147,6 @@ export default function ReadingsManagement() {
 
       setStatus(editingReadingId ? "Reading updated and saved as a manual reading." : reading.published ? "Reading published successfully." : "Reading saved as a draft.");
       setEditingReadingId(null);
-      setEditingSourceType(null);
       setReading(createEmptyReading(getParishDateInputValue()));
       setListRefreshKey((key) => key + 1);
     } catch (error) {
@@ -162,35 +156,26 @@ export default function ReadingsManagement() {
     }
   }
 
-  async function loadApiReading(action: "preview" | "publish") {
-    if (!reading.date) {
-      setApiStatus("Select a reading date first.");
-      return;
-    }
-    setApiBusy(action);
-    setApiStatus(action === "preview" ? "Fetching a fresh API preview..." : "Refreshing and publishing API references...");
-
+  async function loadApiReading() {
+    if (!reading.date) return;
+    setApiBusy(true);
+    setApiPreview(null);
+    setApiStatus("Loading the Universalis preview…");
     try {
       const authorization = await getAdminAuthorization();
       const response = await fetch("/api/admin/readings/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: authorization },
-        body: JSON.stringify({ date: reading.date, action }),
+        body: JSON.stringify({ date: reading.date }),
       });
-      const result: { reading?: ApiPreview; error?: string } = await response.json();
-      if (!response.ok) throw new Error(result.error || "Unable to retrieve readings from the API.");
-      if (!result.reading) throw new Error("The readings API returned no usable preview.");
-
+      const result: { reading?: UniversalisReadings; error?: string } = await response.json();
+      if (!response.ok || !result.reading) throw new Error(result.error || "Unable to load the Universalis preview.");
       setApiPreview(result.reading);
-      setApiPreviewPublished(action === "publish");
-      setApiStatus(action === "preview"
-        ? "Preview loaded. Check the references and local calendar before publishing."
-        : "API references published. Any later manual edit is protected from API refreshes.");
-      if (action === "publish") setListRefreshKey((key) => key + 1);
+      setApiStatus("");
     } catch (error) {
-      setApiStatus(error instanceof Error ? error.message : "Unable to retrieve readings from the API.");
+      setApiStatus(error instanceof Error ? error.message : "Unable to load the Universalis preview.");
     } finally {
-      setApiBusy(null);
+      setApiBusy(false);
     }
   }
 
@@ -215,7 +200,6 @@ export default function ReadingsManagement() {
       published: saved.published,
     });
     setEditingReadingId(saved.id);
-    setEditingSourceType(saved.sourceType);
     setStatus(`Editing the reading for ${saved.date.slice(0, 10)}.`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -223,7 +207,6 @@ export default function ReadingsManagement() {
   function cancelEditing() {
     setReading(createEmptyReading(getParishDateInputValue()));
     setEditingReadingId(null);
-    setEditingSourceType(null);
     setStatus("");
   }
 
@@ -232,50 +215,33 @@ export default function ReadingsManagement() {
       <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#a88a48]">Liturgical</p>
       <h1 className="mt-2 text-3xl font-bold">Daily Readings</h1>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-        Preview daily Scripture references from the connected API, then publish them or manage parish-approved manual readings. The API does not provide complete reading passages or a Nigeria-specific calendar.
+        The public page loads the readings for the selected date from Universalis Africa–Nigeria. Published parish reflections appear with the readings.
       </p>
 
       <section className="mt-7 rounded-lg border border-[#d7b56d]/50 bg-white p-5 sm:p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 className="text-xl font-bold text-[#0b1f3a]">Automatic API readings</h2>
-            <p className="mt-1 text-sm leading-6 text-slate-600">The source returns Scripture references and season; feast details are optional. No API key is needed.</p>
-          </div>
-          <span className="w-fit rounded-full bg-[#f3efe4] px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#80652f]">References only</span>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-3">
-          <button type="button" disabled={apiBusy !== null || !reading.date} onClick={() => void loadApiReading("preview")} className="rounded-md border border-[#0b1f3a] px-4 py-2.5 text-sm font-bold text-[#0b1f3a] disabled:opacity-50">
-            {apiBusy === "preview" ? "Loading preview..." : "Refresh API preview"}
-          </button>
-          <button type="button" disabled={apiBusy !== null || apiPreview?.date !== reading.date} onClick={() => void loadApiReading("publish")} className="rounded-md bg-[#0b1f3a] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
-            {apiBusy === "publish" ? "Publishing..." : "Publish API references"}
-          </button>
-        </div>
+        <h2 className="text-xl font-bold text-[#0b1f3a]">Universalis preview</h2>
+        <p className="mt-1 text-sm text-slate-600">Preview the Scripture references for the date selected in the form below.</p>
+        <button type="button" disabled={apiBusy || !reading.date} onClick={loadApiReading} className="mt-4 rounded-md border border-[#0b1f3a] px-4 py-2.5 text-sm font-bold text-[#0b1f3a] disabled:opacity-50">
+          {apiBusy ? "Loading preview…" : "Refresh preview"}
+        </button>
         {apiStatus && <p role="status" className="mt-3 text-sm text-slate-600">{apiStatus}</p>}
-        {apiPreview && (
+        {apiPreview?.date === reading.date && (
           <div className="mt-5 rounded-md border border-slate-200 bg-slate-50 p-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h3 className="font-semibold text-[#0b1f3a]">Preview for {apiPreview.date}</h3>
-                <p className="mt-1 text-sm text-slate-600">{[apiPreview.season, getLiturgicalCycles(apiPreview.date).sundayYear, `Weekday cycle ${getLiturgicalCycles(apiPreview.date).weekdayCycle}`, apiPreview.celebration].filter(Boolean).join(" · ") || "No celebration details supplied"}</p>
+            <h3 className="font-semibold text-[#0b1f3a]">{apiPreview.celebration || apiPreview.date}</h3>
+            {apiPreview.services.map(({ name, sections }, index) => (
+              <div key={index} className="mt-3">
+                {name && <p className="text-sm font-medium text-slate-600">{name}</p>}
+                <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                  {sections.filter(({ reference }) => reference).map(({ title, reference }, sectionIndex) => (
+                    <div key={sectionIndex} className="rounded-md bg-white p-3">
+                      <dt className="text-xs font-bold uppercase tracking-wide text-[#987a3f]">{title}</dt>
+                      <dd className="mt-1 font-semibold text-slate-800">{reference}</dd>
+                    </div>
+                  ))}
+                </dl>
               </div>
-              <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-600">{apiPreviewPublished ? "Published" : "Preview only"}</span>
-            </div>
-            <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
-              {[
-                ["First Reading", apiPreview.firstReading],
-                ["Responsorial Psalm", apiPreview.psalm],
-                ["Second Reading", apiPreview.secondReading],
-                ["Gospel", apiPreview.gospel],
-              ].filter((entry): entry is [string, string] => Boolean(entry[1]?.trim())).map(([label, reference]) => (
-                <div key={label} className="rounded-md bg-white p-3">
-                  <dt className="text-xs font-bold uppercase tracking-wide text-[#987a3f]">{label}</dt>
-                  <dd className="mt-1 font-semibold text-slate-800">{reference}</dd>
-                </div>
-              ))}
-            </dl>
-            {apiPreview.sourceLink && <a href={apiPreview.sourceLink} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-semibold text-[#0b1f3a] underline">Open source reading page</a>}
-            <p className="mt-3 text-xs leading-5 text-slate-500">{apiPreview.attribution}</p>
+            ))}
+            <a href={universalisMassUrl(apiPreview.date)} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block text-sm font-semibold text-[#0b1f3a] underline">Open on Universalis</a>
           </div>
         )}
       </section>
@@ -283,8 +249,6 @@ export default function ReadingsManagement() {
       <form onSubmit={saveReading} className="mt-7 grid gap-6 rounded-lg border border-slate-200 bg-white p-6">
         <div>
           <h2 className="text-xl font-bold">{editingReadingId ? "Edit Reading" : "Add Manual Reading"}</h2>
-          {editingSourceType === "api" && <p className="mt-2 text-sm text-[#80652f]">Saving an edit will mark this entry as a manual correction, protecting it from future API refreshes.</p>}
-          {editingSourceType === "manual" && <p className="mt-2 text-sm text-[#80652f]">This manual reading is protected from API refreshes.</p>}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="grid gap-1 text-sm font-medium">
@@ -366,7 +330,7 @@ export default function ReadingsManagement() {
           <input type="checkbox" checked={reading.published} onChange={(event) => update("published", event.target.checked)} className="h-4 w-4 accent-[#0b1f3a]" />
           Publish this reading on the public Daily Readings page
         </label>
-        <p className="text-xs leading-5 text-slate-500">The API does not supply full Bible passages. Enter any additional text only from an authorized source, and include required attribution.</p>
+        <p className="text-xs leading-5 text-slate-500">Manual Scripture entries are kept in the parish archive. The reflection is the only field from this form displayed on the public readings page.</p>
         <div className="flex flex-wrap gap-3">
           <button type="submit" disabled={saving} className="rounded-md bg-[#0b1f3a] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">
             {saving ? "Saving..." : editingReadingId ? "Save Manual Correction" : reading.published ? "Publish Manual Reading" : "Save Draft"}
@@ -378,7 +342,7 @@ export default function ReadingsManagement() {
 
       <section className="mt-10 rounded-lg border border-slate-200 bg-white p-6">
         <h2 className="text-xl font-bold">Saved Readings</h2>
-        <p className="mt-1 text-sm text-slate-500">Manual edits are retained as protected corrections and are never overwritten by the API.</p>
+        <p className="mt-1 text-sm text-slate-500">Saved parish entries and reflections.</p>
         {listStatus && <p role={savedReadings.length ? "status" : "alert"} className="mt-4 text-sm text-slate-600">{listStatus}</p>}
         {savedReadings.length > 0 && (
           <div className="mt-5 grid gap-3">
@@ -389,7 +353,7 @@ export default function ReadingsManagement() {
                   {saved.celebration && <p className="mt-1 text-sm text-slate-500">{saved.celebration}</p>}
                   <p className="mt-1 text-xs text-slate-500">{getLiturgicalCycles(saved.date.slice(0, 10)).sundayYear} · Weekday cycle {getLiturgicalCycles(saved.date.slice(0, 10)).weekdayCycle}</p>
                   <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-[#80652f]">
-                    {saved.sourceType === "api" ? "API references" : "Manual"} · {saved.published ? "Published" : "Draft"}
+                    {saved.published ? "Published" : "Draft"}
                   </p>
                 </div>
                 <button type="button" onClick={() => editSavedReading(saved)} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold">Edit Reading</button>

@@ -1,88 +1,135 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Clock3 } from "lucide-react";
+import { Clock3, Pencil, Trash2 } from "lucide-react";
+import { adminRequest } from "@/lib/admin-request";
+import { watchContentUpdates } from "@/lib/content-updates";
 
 export type MassSchedule = {
   id: string;
-  date: string;
+  date: string | null;
+  days: number[] | null;
   startTime: string;
   endTime: string;
   category: string;
   language: string;
   notes: string | null;
+  published: boolean;
 };
 
-function formatDate(value: string) {
-  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+export const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export function formatScheduleDay(mass: MassSchedule) {
+  if (mass.date) {
+    return new Intl.DateTimeFormat("en-NG", { dateStyle: "full", timeZone: "UTC" })
+      .format(new Date(`${mass.date.slice(0, 10)}T00:00:00Z`));
+  }
+  const days = mass.days ?? [];
+  if (days.length > 2 && days.every((day, index) => day === days[0] + index)) {
+    return `${weekdays[days[0]]} to ${weekdays[days[days.length - 1]]}`;
+  }
+  return days.map((day) => weekdays[day]).join(", ");
 }
 
-function formatTime(value: string) {
+export function formatMassTime(value: string) {
   const [hour, minute] = value.split(":").map(Number);
-  return new Date(1970, 0, 1, hour, minute).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return `${hour % 12 || 12}:${String(minute).padStart(2, "0")}${hour < 12 ? "am" : "pm"}`;
 }
 
 type Props = {
   refreshKey?: number;
   onEdit?: (mass: MassSchedule) => void;
-  showAsUpdates?: boolean;
+  onDelete?: (mass: MassSchedule) => void;
+  pendingId?: string;
+  search?: string;
+  date?: string;
+  category?: string;
 };
 
-export default function MassScheduleList({ refreshKey = 0, onEdit, showAsUpdates = false }: Props) {
-  const [result, setResult] = useState<{ key: number; schedules: MassSchedule[]; error: string } | null>(null);
+export default function MassScheduleList({ refreshKey = 0, onEdit, onDelete, pendingId, search = "", date, category }: Props) {
+  const admin = Boolean(onEdit);
+  const [result, setResult] = useState<{ key: number; schedules: MassSchedule[]; error: string }>();
+  const [publicKey, setPublicKey] = useState(0);
 
   useEffect(() => {
-    let active = true;
-    fetch("/api/masses")
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Unable to load Mass schedules");
-        return result as MassSchedule[];
-      })
-      .then((schedules) => {
-        if (active) setResult({ key: refreshKey, schedules, error: "" });
-      })
-      .catch((cause: unknown) => {
-        const error = cause instanceof Error ? cause.message : "Unable to load Mass schedules";
-        if (active) setResult({ key: refreshKey, schedules: [], error });
+    if (!admin) return watchContentUpdates("masses", () => setPublicKey((key) => key + 1));
+  }, [admin]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const response = admin
+      ? adminRequest<MassSchedule[]>("/api/admin/masses", { signal })
+      : fetch("/api/masses", { cache: "no-store", signal }).then(async (res) => {
+        if (!res.ok) throw new Error("Unable to load Mass schedules.");
+        return res.json() as Promise<MassSchedule[]>;
       });
-    return () => {
-      active = false;
-    };
-  }, [refreshKey]);
+    response.then((schedules) => {
+      if (!signal.aborted) setResult({ key: refreshKey, schedules, error: "" });
+    }).catch((error: unknown) => {
+      if (!signal.aborted) setResult({
+        key: refreshKey, schedules: [], error: error instanceof Error ? error.message : "Unable to load Mass schedules.",
+      });
+    });
+    return () => controller.abort();
+  }, [refreshKey, publicKey, admin]);
 
-  if (result?.key !== refreshKey) return <p className="mt-8 rounded-sm bg-white p-8 text-center text-sm text-slate-500">Loading published schedules…</p>;
-  const { schedules, error } = result;
-  if (error) return <p role="alert" className="mt-8 rounded-sm bg-white p-8 text-center text-sm text-red-700">{showAsUpdates ? "Unable to load published Mass updates." : error}</p>;
-  if (showAsUpdates && schedules.length === 0) return null;
-  if (schedules.length === 0) return <div className="mt-8 rounded-sm border border-dashed border-slate-300 bg-white p-10 text-center"><p className="font-[family-name:var(--font-serif)] text-xl">No published Mass schedules</p><p className="mt-2 text-sm text-slate-500">Published parish schedules will appear here.</p></div>;
+  if (result?.key !== refreshKey) return <p role="status" className="mt-8 text-sm text-slate-500">Loading Mass schedules…</p>;
+  if (result.error) return <p role="alert" className="mt-8 text-sm text-red-700">{result.error}</p>;
 
-  const DateHeading = showAsUpdates ? "h3" : "h2";
+  const schedules = result.schedules.filter((mass) => {
+    return (!date || mass.date?.slice(0, 10) === date)
+      && (!category || mass.category === category)
+      && `${mass.category} ${mass.language} ${mass.notes ?? ""} ${formatScheduleDay(mass)}`.toLowerCase().includes(search.trim().toLowerCase());
+  });
+  if (!schedules.length) return <p className="mt-8 text-sm text-slate-500">{admin ? "No schedules match this view." : "No published Mass schedules."}</p>;
+
+  const regularGroups = Map.groupBy(schedules.filter((mass) => !mass.date), (mass) => mass.category);
+  const cards = admin ? schedules : schedules.filter((mass) => mass.date);
+  const DateHeading = admin ? "h2" : "h3";
   return (
-    <div className="mt-8">
-      {showAsUpdates && <h2 className="mb-4 font-[family-name:var(--font-serif)] text-xl">Published Mass Updates</h2>}
+    <div className={admin ? "" : "mt-8"}>
+      {!admin && regularGroups.size > 0 && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {[...regularGroups].map(([group, entries]) => (
+            <section key={group} className="rounded-sm border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="font-[family-name:var(--font-serif)] text-xl">{group.endsWith(" Mass") ? `${group}es` : group}</h2>
+              <ul className="mt-4 space-y-3 text-sm text-slate-600">
+                {entries.map((mass) => (
+                  <li key={mass.id}>
+                    {mass.days?.length === 1 && mass.days[0] === 0 ? "" : `${formatScheduleDay(mass)} · `}
+                    <span className="font-medium">{formatMassTime(mass.startTime)} – {formatMassTime(mass.endTime)}</span>
+                    {mass.language && ` · ${mass.language}`}
+                    {mass.notes && <p className="mt-2 whitespace-pre-line leading-6">{mass.notes}</p>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+      {!admin && cards.length > 0 && <h2 className="mb-4 mt-8 font-[family-name:var(--font-serif)] text-xl">Published Mass Updates</h2>}
       <div className="grid gap-4 md:grid-cols-2">
-        {schedules.map((mass) => (
+        {cards.map((mass) => (
           <article key={mass.id} className="rounded-sm border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-[#a88a48]">{mass.category}</p>
-                <DateHeading className="mt-2 font-[family-name:var(--font-serif)] text-xl">{formatDate(mass.date)}</DateHeading>
+                <DateHeading className="mt-2 font-[family-name:var(--font-serif)] text-xl">{formatScheduleDay(mass)}</DateHeading>
               </div>
-              <span className="rounded-full bg-[#f3efe4] px-3 py-1 text-xs text-[#80652f]">{mass.language}</span>
+              <div className="flex flex-wrap justify-end gap-1">
+                {!mass.published && <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">Draft</span>}
+                {mass.language && <span className="rounded-full bg-[#f3efe4] px-3 py-1 text-xs text-[#80652f]">{mass.language}</span>}
+              </div>
             </div>
-            <p className="mt-4 flex items-center gap-2 text-sm text-slate-600"><Clock3 size={16} />{formatTime(mass.startTime)} – {formatTime(mass.endTime)}</p>
-            {mass.notes && <p className="mt-3 text-sm leading-6 text-slate-600">{mass.notes}</p>}
-            {onEdit && <button type="button" onClick={() => onEdit(mass)} className="mt-4 rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold">Edit Schedule</button>}
+            <p className="mt-4 flex items-center gap-2 text-sm text-slate-600"><Clock3 size={16} />{formatMassTime(mass.startTime)} – {formatMassTime(mass.endTime)}</p>
+            {mass.notes && <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-600">{mass.notes}</p>}
+            {onEdit && onDelete && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={() => onEdit(mass)} disabled={Boolean(pendingId)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50"><Pencil size={15} /> Edit Schedule</button>
+                <button type="button" onClick={() => onDelete(mass)} disabled={Boolean(pendingId)} className="inline-flex items-center gap-2 rounded-md border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"><Trash2 size={15} /> {pendingId === mass.id ? "Deleting…" : "Delete"}</button>
+              </div>
+            )}
           </article>
         ))}
       </div>

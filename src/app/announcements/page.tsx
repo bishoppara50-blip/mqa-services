@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import PublicHeader from "@/components/PublicHeader";
+import { watchContentUpdates } from "@/lib/content-updates";
 import PublicFooter from "@/components/PublicFooter";
 
 type Announcement = {
@@ -26,6 +27,9 @@ export default function AnnouncementsPage() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
+  const [refreshKey, setRefreshKey] = useState(0);
+  useEffect(() => watchContentUpdates("announcements", () => setRefreshKey((key) => key + 1)), []);
+
   useEffect(() => {
     let active = true;
     fetch("/api/announcements", { cache: "no-store" })
@@ -46,7 +50,7 @@ export default function AnnouncementsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshKey]);
 
   return (
     <>
