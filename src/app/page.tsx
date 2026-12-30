@@ -5,13 +5,29 @@ import PublicHeader from "@/components/PublicHeader";
 import PublicFooter from "@/components/PublicFooter";
 import ParishWelcomeMessage from "@/components/ParishWelcomeMessage";
 import HomepageHero from "@/components/HomepageHero";
+import { createSupabaseServer } from "@/lib/supabase";
 
-export default function Home() {
+export const revalidate = 0;
+
+export default async function Home() {
+  const supabase = createSupabaseServer();
+  const settings = await supabase
+    ?.from("ParishSettings")
+    .select("heroImageUrl,slogan")
+    .eq("id", "parish")
+    .maybeSingle<{ heroImageUrl: string | null; slogan: string | null }>();
+
+  if (settings?.error) {
+    console.error("Unable to load homepage hero settings", settings.error.code);
+  }
+
+  const slogan = settings?.data?.slogan ?? null;
+
   return (
     <>
       <PublicHeader />
       <main>
-        <HomepageHero />
+        <HomepageHero imageUrl={settings?.data?.heroImageUrl} slogan={slogan} />
         <section className="mx-auto grid max-w-7xl gap-5 px-5 py-16 md:grid-cols-3">
           {[
             { href: "/mass", icon: Clock3, title: "Celebrate the Mass", text: "Find daily, Sunday and special liturgies." },
@@ -46,7 +62,7 @@ export default function Home() {
           </div>
         </section>
       </main>
-      <PublicFooter />
+      <PublicFooter slogan={slogan} />
     </>
   );
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import { parishTagline } from "@/lib/parish-branding";
 import { useEffect, useState } from "react";
 
 type ParishSettings = {
@@ -33,7 +32,7 @@ const emptySettings: ParishSettings = {
   name: "Mary Queen of Angels' Parish, Akure",
   logoUrl: "",
   heroImageUrl: "",
-  slogan: parishTagline,
+  slogan: "",
   diocese: "",
   deanery: "",
   email: "",
@@ -60,7 +59,7 @@ function normalizeSettings(value: Partial<ParishSettings> | null | undefined): P
     name: typeof value?.name === "string" ? value.name : emptySettings.name,
     logoUrl: typeof value?.logoUrl === "string" ? value.logoUrl : emptySettings.logoUrl,
     heroImageUrl: typeof value?.heroImageUrl === "string" ? value.heroImageUrl : emptySettings.heroImageUrl,
-    slogan: parishTagline,
+    slogan: typeof value?.slogan === "string" ? value.slogan : emptySettings.slogan,
     diocese: typeof value?.diocese === "string" ? value.diocese : emptySettings.diocese,
     deanery: typeof value?.deanery === "string" ? value.deanery : emptySettings.deanery,
     email: typeof value?.email === "string" ? value.email : emptySettings.email,
@@ -90,7 +89,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/settings")
+    fetch("/api/settings", { cache: "no-store" })
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Unable to load settings");
@@ -185,7 +184,7 @@ export default function SettingsPage() {
           <label className="text-sm">Church name<input required maxLength={160} value={settings.name} onChange={(event) => update("name", event.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5"/></label>
           <label className="text-sm">Diocese<input value={settings.diocese} onChange={(event) => update("diocese", event.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5"/></label>
           <label className="text-sm">Deanery<input maxLength={160} value={settings.deanery} onChange={(event) => update("deanery", event.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5"/></label>
-          <label className="text-sm sm:col-span-2">Parish slogan<input readOnly value={parishTagline} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5"/></label>
+          <label className="text-sm sm:col-span-2">Parish slogan<input readOnly value={settings.slogan} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5"/></label>
           <div className="sm:col-span-2">
             <label htmlFor="parish-logo" className="text-sm font-medium">Parish logo</label>
             <div className="mt-2 flex flex-wrap items-center gap-4">

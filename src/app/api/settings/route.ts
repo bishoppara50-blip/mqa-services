@@ -1,13 +1,13 @@
-import { parishTagline } from "@/lib/parish-branding";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServer } from "@/lib/supabase";
+
+export const revalidate = 0;
 
 const settingsSchema = z.object({
   name: z.string().trim().min(1).max(160),
   logoUrl: z.union([z.string().url().max(2048), z.literal("")]),
   heroImageUrl: z.union([z.string().url().max(2048), z.literal("")]),
-  slogan: z.string().trim().max(200),
   diocese: z.string().trim().max(160),
   deanery: z.string().trim().max(160).optional().default(""),
   email: z.preprocess(
@@ -36,7 +36,6 @@ const defaults = {
   name: "Mary Queen of Angels' Parish, Akure",
   logoUrl: "",
   heroImageUrl: "",
-  slogan: parishTagline,
   diocese: "",
   deanery: "",
   email: "",
@@ -58,14 +57,14 @@ const defaults = {
   harvestAccountName: "Mary Queen of Angels Harvest Account",
 };
 
-function normalizeSettings(data: Partial<typeof defaults> | null) {
+function normalizeSettings(data: (Partial<typeof defaults> & { slogan?: string | null }) | null) {
   return {
     ...defaults,
     ...data,
     name: data?.name ?? defaults.name,
     logoUrl: data?.logoUrl ?? "",
     heroImageUrl: data?.heroImageUrl ?? "",
-    slogan: parishTagline,
+    slogan: data?.slogan ?? null,
     diocese: data?.diocese ?? "",
     deanery: data?.deanery ?? "",
     email: data?.email ?? "",
@@ -103,7 +102,7 @@ export async function GET() {
     }
     return NextResponse.json({ error: "Unable to load parish settings" }, { status: 500 });
   }
-  return NextResponse.json(normalizeSettings(data));
+  return NextResponse.json(normalizeSettings(data), { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PUT(request: Request) {
@@ -117,7 +116,7 @@ export async function PUT(request: Request) {
   if (!supabase) return NextResponse.json({ error: "Database is not configured" }, { status: 503 });
   const { data, error } = await supabase
     .from("ParishSettings")
-    .upsert({ id: "parish", ...parsed.data, slogan: parishTagline, updatedAt: new Date().toISOString() }, { onConflict: "id" })
+    .upsert({ id: "parish", ...parsed.data, updatedAt: new Date().toISOString() }, { onConflict: "id" })
     .select("name,logoUrl,heroImageUrl,slogan,diocese,deanery,email,phone,address,welcomeMessage,aboutTitle,description,history,mission,vision,patronSaint,feastDay,churchBankName,churchAccountNumber,churchAccountName,harvestBankName,harvestAccountNumber,harvestAccountName")
     .single();
   if (error) {
