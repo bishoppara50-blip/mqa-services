@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { createSupabaseBrowser } from "@/lib/supabase";
+import { createSupabaseBrowser } from "@/lib/supabase-browser";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -16,7 +16,7 @@ export default function LoginPage() {
 
     try {
       const supabase = createSupabaseBrowser();
-      if (!supabase) throw new Error("Authentication is not configured. Check the Supabase URL and anon key in .env.local.");
+      if (!supabase) throw new Error("Unable to start administrator sign-in.");
 
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw new Error(error.message);

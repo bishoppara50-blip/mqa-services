@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { createSupabaseBrowser } from "@/lib/supabase";
+import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { getLiturgicalCycles, getParishDateInputValue } from "@/lib/dates";
 
 type ReadingSourceType = "api" | "manual";
