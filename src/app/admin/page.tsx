@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, Users, CalendarCheck, Megaphone, BookOpen, MessageSquare } from "lucide-react";
 import { getLocalDateInputValue } from "@/lib/dates";
-import { createSupabaseBrowser } from "@/lib/supabase";
+import { createSupabaseBrowser } from "@/lib/supabase-browser";
 
 type DashboardStatistics = {
   scheduledMasses: number;

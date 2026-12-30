@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BarChart3, CalendarDays, Bell, BookOpen, Megaphone, Users, Settings, Menu, Contact, ShieldCheck, Eye } from "lucide-react";
 import ThemeToggle from "@/components/ThemeToggle";
-import { createSupabaseBrowser } from "@/lib/supabase";
+import { createSupabaseBrowser } from "@/lib/supabase-browser";
 
 const items = [
   ["/admin", "Overview", BarChart3],
@@ -33,7 +33,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     let active = true;
     const supabase = createSupabaseBrowser();
     if (!supabase) {
-      setAuthError("Supabase authentication is not configured. Check the app environment variables.");
+      setAuthError("Unable to start administrator sign-in.");
       return () => {
         active = false;
       };
@@ -62,7 +62,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   async function signOut() {
     const supabase = createSupabaseBrowser();
     if (!supabase) {
-      setAuthError("Supabase authentication is not configured.");
+      setAuthError("Unable to start administrator sign-in.");
       return;
     }
     const { error } = await supabase.auth.signOut();

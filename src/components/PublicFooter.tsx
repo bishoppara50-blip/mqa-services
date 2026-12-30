@@ -90,13 +90,16 @@ export default function PublicFooter() {
           </div>
         </div>
         <div>
-          <h4 className="text-sm font-bold uppercase tracking-widest text-[#d7b56d]">Parish Office</h4>
+          <h4 className="text-sm font-bold uppercase tracking-widest text-[#d7b56d]">Parish Address</h4>
           <div className="mt-4">
             <ParishContactInfo variant="footer" />
           </div>
         </div>
       </div>
-      <div className="border-t border-white/10 px-5 py-5 text-center text-xs text-white/50">© {new Date().getFullYear()} {settings.name}</div>
+      <div className="border-t border-white/10 px-5 py-5 text-center text-xs text-white/50">
+        <p>© {new Date().getFullYear()} {settings.name}</p>
+        <p className="mt-1">Developed by John Paul Tech.</p>
+      </div>
     </footer>
   );
 }

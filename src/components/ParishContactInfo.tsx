@@ -8,6 +8,9 @@ type ContactDetails = {
   address: string;
 };
 
+const parishAddress = "Oba Osupa (Hospital) Road, Akure, Ondo State.";
+const unpunctuatedAddress = /^Oba Osupa \(Hospital\) Road,?\s+Akure,?\s+Ondo State\.?$/i;
+
 export default function ParishContactInfo({ variant = "page" }: { variant?: "page" | "footer" }) {
   const [details, setDetails] = useState<ContactDetails | null>(null);
 
@@ -36,16 +39,16 @@ export default function ParishContactInfo({ variant = "page" }: { variant?: "pag
     };
   }, []);
 
-  if (!details) return null;
-
+  const savedAddress = details?.address.trim();
+  const address = !savedAddress || unpunctuatedAddress.test(savedAddress) ? parishAddress : savedAddress;
   const textColor = variant === "footer" ? "text-white/75" : "text-slate-600";
   const labelColor = variant === "footer" ? "text-white" : "text-slate-800";
 
   return (
     <div className={`grid gap-3 text-sm leading-6 ${textColor}`}>
-      {details.address && <p><span className={`font-semibold ${labelColor}`}>Address:</span> {details.address}</p>}
-      {details.phone && <p><span className={`font-semibold ${labelColor}`}>Phone:</span> <a className="hover:underline" href={`tel:${details.phone}`}>{details.phone}</a></p>}
-      {details.email && <p><span className={`font-semibold ${labelColor}`}>Email:</span> <a className="hover:underline" href={`mailto:${details.email}`}>{details.email}</a></p>}
+      <p><span className={`font-semibold ${labelColor}`}>Address:</span> {address}</p>
+      {details?.phone && <p><span className={`font-semibold ${labelColor}`}>Phone:</span> <a className="hover:underline" href={`tel:${details.phone}`}>{details.phone}</a></p>}
+      {details?.email && <p><span className={`font-semibold ${labelColor}`}>Email:</span> <a className="hover:underline" href={`mailto:${details.email}`}>{details.email}</a></p>}
     </div>
   );
 }
