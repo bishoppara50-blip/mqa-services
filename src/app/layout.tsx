@@ -9,23 +9,22 @@ const inter = Inter({ variable: "--font-sans", subsets: ["latin"] });
 const serif = Libre_Baskerville({ variable: "--font-serif", weight: ["400", "700"], subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Mary Queen of Angels' Parish, Akure",
+  title: {
+    default: "Mary Queen of Angels' Parish, Akure",
+    template: "%s | MQA Parish Akure",
+  },
   description: "Parish news, Mass schedules, clergy, events and resources",
-  export const metadata: Metadata = {
-  title: "Mary Queen of Angels' Parish, Akure",
-  description: "Official website ... Akure, Nigeria.",
   manifest: "/manifest.json",
   icons: {
-    icon: "/icon-192.png",
-    apple: "/icon-192.png",
+    icon: "/logo.png",
+    apple: "/logo.png",
   },
-  appleWebApp: {
-    capable: true,
-    title: "MQA Akure",
-    statusBarStyle: "default",
+  openGraph: {
+    title: "Mary Queen of Angels' Parish, Akure",
+    description: "Parish news, Mass schedules, clergy, events and resources",
+    images: ["/logo.png"],
   },
 };
-
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
